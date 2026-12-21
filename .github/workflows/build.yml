@@ -52,7 +52,7 @@ jobs:
           make -C work/ack ARCH=arm64 LLVM=-18 olddefconfig
           make -C work/ack ARCH=arm64 LLVM=-18 -j"$(nproc)" modules_prepare
           cp port/inputs/Module.symvers work/ack/
-      - name: Build five modules and link Xiaomi KGSL relocatable object
+      - name: Build six modules and verify Xiaomi KGSL vendor imports
         run: bash port/build.sh
       - uses: actions/upload-artifact@v6
         with:

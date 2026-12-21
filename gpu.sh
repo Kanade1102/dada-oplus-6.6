@@ -22,10 +22,18 @@ make -C "$root/ack" M="$gpu" ARCH=arm64 LLVM=-18 CONFIG_ARCH_SUN=y KERNEL_SRC="$
         -DCONFIG_DEVFREQ_GOV_QCOM_ADRENO_TZ_MODULE=1 -DCONFIG_DEVFREQ_GOV_QCOM_GPUBW_MON_MODULE=1 \
         -include $root/qcom/include/linux/firmware/qcom/qcom_scm.h \
         -include $root/qcom/include/linux/remoteproc.h \
-        -include $root/qcom/include/linux/remoteproc/qcom_rproc.h" -j"$(nproc)" msm_kgsl.o
+        -include $root/qcom/include/linux/remoteproc/qcom_rproc.h" -j"$(nproc)" \
+    KBUILD_EXTRA_SYMBOLS="$geas/Module.symvers $root/qcom/vendor.symvers" msm_kgsl.ko
 # Check the entire relocatable driver, not just the bus translation unit.
 llvm-nm-18 -u "$gpu/msm_kgsl.o" > "$gpu/imports.txt"
 grep -w dada_geas_bus_vote "$gpu/imports.txt"
 grep -w rproc_set_state "$gpu/imports.txt"
 awk 'NR==FNR { known[$2]=1; next } $NF != "__this_module" && !($NF in known) {print $NF}' \
     <(cat "$root/ack/Module.symvers" "$geas/Module.symvers") "$gpu/imports.txt" > out/kgsl-vendor-imports.txt
+# Stock vendor exports cross-checked against the original dada KGSL imports.
+modprobe --show-modversions "$gpu/msm_kgsl.ko" > "$gpu/versions.txt"
+awk 'NR==FNR {crc[$2]=$1; next} $2 in crc {if ($1 != crc[$2]) exit 1; delete crc[$2]} END {if (length(crc)) exit 1}' \
+    "$root/qcom/vendor.symvers" "$gpu/versions.txt"
+modinfo -F depends "$gpu/msm_kgsl.ko" | grep -w dada_geas
+modinfo -F vermagic "$gpu/msm_kgsl.ko" | grep -F "$(cat "$root/ack/include/config/kernel.release") "
+cp "$gpu/msm_kgsl.ko" out/
