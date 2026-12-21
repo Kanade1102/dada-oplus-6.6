@@ -13,6 +13,7 @@ echo "ACK: $release"
 cmp inputs/Module.symvers "$root/ack/Module.symvers"
 mkdir -p "$out" "$sa"
 cp inputs/sa/* "$sa/"
+sed -i 's|^#define TRACE_INCLUDE_PATH .*|#define TRACE_INCLUDE_PATH .|' "$sa/cputime.h"
 cp "$source_tree"/vendor/oplus/kernel/cpu/sched/frame_boost/{Makefile,*.c,*.h} "$out/"
 sed -i -E 's|<\.\./kernel/oplus_cpu/sched/([^>]+)>|"../\1"|g' "$sa"/*.[ch] "$out"/*.[ch]
 flags="-I$sa -DCONFIG_OPLUS_SYSTEM_KERNEL_QCOM=1 -DCONFIG_OPLUS_SCHED_GROUP_OPT=1 -DCONFIG_OPLUS_FEATURE_SCHED_ASSIST_MODULE=1 -DCONFIG_OPLUS_FEATURE_FRAME_BOOST_MODULE=1"
