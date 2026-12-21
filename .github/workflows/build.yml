@@ -1,0 +1,62 @@
+name: Dada 6.6 Oplus modules
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: dada66-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  modules:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      DADA_BUILD: ${{ github.workspace }}/work
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: port
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: aosp-mirror/kernel_common
+          ref: f9c84f40b6ba6152b6f51daba0193c9564af4172
+          path: work/ack
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750
+          ref: d50b305f7da9e14715a25120a4ac7b1a4b8b97c3
+          sparse-checkout: |
+            vendor/oplus/kernel/cpu/game_opt
+            vendor/oplus/kernel/cpu/sched/frame_boost
+          path: op13-driver66
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: xiaomi-dada/android_kernel_xiaomi_sm8750-modules
+          ref: b4e78a867ebdd3a4d340fab4446a87bf99f65a1f
+          sparse-checkout: |
+            qcom/opensource/graphics-kernel
+            qcom/opensource/synx-kernel
+          path: dada-gpu66
+          persist-credentials: false
+      - name: Prepare ACK 6.6.118 against pinned symbol versions
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y clang-18 llvm-18 lld-18 kmod bc bison flex libelf-dev libssl-dev dwarves
+          cp port/inputs/.config work/ack/
+          make -C work/ack ARCH=arm64 LLVM=-18 olddefconfig
+          make -C work/ack ARCH=arm64 LLVM=-18 -j"$(nproc)" modules_prepare
+          cp port/inputs/Module.symvers work/ack/
+      - name: Build five modules and compile-check Xiaomi KGSL bus hook
+        run: bash port/build.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: dada-6.6-experimental-${{ github.run_number }}
+          path: |
+            port/out/*.ko
+            port/out/SHA256SUMS
+          if-no-files-found: error
