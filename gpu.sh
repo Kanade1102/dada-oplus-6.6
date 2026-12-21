@@ -17,4 +17,15 @@ sed -i '/#include "kgsl_bus.h"/a #include "dada_geas.h"
 \t\tpwr->cur_dcvs_buslevel = buslevel;
 ' "$gpu/kgsl_bus.c"
 make -C "$root/ack" M="$gpu" ARCH=arm64 LLVM=-18 CONFIG_ARCH_SUN=y KERNEL_SRC="$root/ack" \
-    EXTRA_CFLAGS="-I$geas -I$root/qcom/include" -j4 kgsl_bus.o
+    CONFIG_DEVFREQ_GOV_QCOM_ADRENO_TZ=m CONFIG_DEVFREQ_GOV_QCOM_GPUBW_MON=m \
+    EXTRA_CFLAGS="-I$geas -I$root/qcom/include -DCONFIG_QCOM_RPROC_COMMON_MODULE=1 \
+        -DCONFIG_DEVFREQ_GOV_QCOM_ADRENO_TZ_MODULE=1 -DCONFIG_DEVFREQ_GOV_QCOM_GPUBW_MON_MODULE=1 \
+        -include $root/qcom/include/linux/firmware/qcom/qcom_scm.h \
+        -include $root/qcom/include/linux/remoteproc.h \
+        -include $root/qcom/include/linux/remoteproc/qcom_rproc.h" -j"$(nproc)" msm_kgsl.o
+# Check the entire relocatable driver, not just the bus translation unit.
+llvm-nm-18 -u "$gpu/msm_kgsl.o" > "$gpu/imports.txt"
+grep -w dada_geas_bus_vote "$gpu/imports.txt"
+grep -w rproc_set_state "$gpu/imports.txt"
+awk 'NR==FNR { known[$2]=1; next } $NF != "__this_module" && !($NF in known) {print $NF}' \
+    <(cat "$root/ack/Module.symvers" "$geas/Module.symvers") "$gpu/imports.txt" > out/kgsl-vendor-imports.txt
