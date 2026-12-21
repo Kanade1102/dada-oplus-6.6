@@ -7,7 +7,9 @@ revision=d50b305f7da9e14715a25120a4ac7b1a4b8b97c3
 sa=$root/sched_assist
 out=$root/frame_boost
 [[ $(git -C "$source_tree" rev-parse HEAD) == "$revision" ]]
-[[ $(cat "$root/ack/include/config/kernel.release") == 6.6.118-android15-8-*-4k ]]
+release=$(cat "$root/ack/include/config/kernel.release")
+echo "ACK: $release"
+[[ $release == 6.6.118-android15-8-*-4k ]]
 cmp inputs/Module.symvers "$root/ack/Module.symvers"
 mkdir -p "$out" "$sa"
 cp inputs/sa/* "$sa/"
