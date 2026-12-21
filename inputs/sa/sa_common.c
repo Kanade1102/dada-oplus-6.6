@@ -2042,7 +2042,7 @@ static inline s64 entity_key(struct cfs_rq *cfs_rq, struct sched_entity *se)
 	return (s64)(se->vruntime - cfs_rq->min_vruntime);
 }
 
-u64 avg_vruntime(struct cfs_rq *cfs_rq)
+static u64 sa_avg_vruntime(struct cfs_rq *cfs_rq)
 {
 	struct sched_entity *curr = cfs_rq->curr;
 	s64 avg = cfs_rq->avg_vruntime;
@@ -2279,7 +2279,7 @@ void android_vh_reweight_entity_handler(void *unused, struct sched_entity *se)
 
 		struct cfs_rq *cfs_rq = cfs_rq_of(se);
 		if (se->on_rq) {
-			u64 avruntime = avg_vruntime(cfs_rq);
+			u64 avruntime = sa_avg_vruntime(cfs_rq);
 			reweight_eevdf(se, avruntime, group_weight);
 		} else {
 				/*
