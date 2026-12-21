@@ -4,21 +4,17 @@ cd "$(dirname "$0")"
 root=${DADA_BUILD:-/root/dada-sa-build}
 source_tree=../op13-driver66
 revision=d50b305f7da9e14715a25120a4ac7b1a4b8b97c3
-sa=$root/sched_assist
-out=$root/frame_boost
+src=$root
+if [[ ${1:-} == kernel ]]; then src=$root/ack/drivers/dada; fi
+sa=$src/sched_assist
+out=$src/frame_boost
 [[ $(git -C "$source_tree" rev-parse HEAD) == "$revision" ]]
-release=$(cat "$root/ack/include/config/kernel.release")
-echo "ACK: $release"
-[[ $release == 6.6.118-android15-8-*-4k ]]
-cmp inputs/Module.symvers "$root/ack/Module.symvers"
 mkdir -p "$out" "$sa"
 cp inputs/sa/* "$sa/"
 sed -i 's|^#define TRACE_INCLUDE_PATH .*|#define TRACE_INCLUDE_PATH .|' "$sa/cputime.h"
 cp "$source_tree"/vendor/oplus/kernel/cpu/sched/frame_boost/{Makefile,*.c,*.h} "$out/"
 sed -i -E 's|<\.\./kernel/oplus_cpu/sched/([^>]+)>|"../\1"|g' "$sa"/*.[ch] "$out"/*.[ch]
 flags="-I$sa -DCONFIG_OPLUS_SYSTEM_KERNEL_QCOM=1 -DCONFIG_OPLUS_SCHED_GROUP_OPT=1 -DCONFIG_OPLUS_FEATURE_SCHED_ASSIST_MODULE=1 -DCONFIG_OPLUS_FEATURE_FRAME_BOOST_MODULE=1"
-make -C "$root/ack" M="$sa" ARCH=arm64 LLVM=-18 -j"$(nproc)" \
-    CONFIG_OPLUS_FEATURE_SCHED_ASSIST=m CONFIG_OPLUS_SCHED_GROUP_OPT=y EXTRA_CFLAGS="$flags" modules
 sed -i 's|^#define TRACE_INCLUDE_PATH .*|#define TRACE_INCLUDE_PATH .|' "$out/frame_boost_trace.h"
 # WALT owns the restricted schedule hook. Use Frame Boost's shared switch trace.
 sed -i '/^static void fbg_update_freq_hook(/,/^}/ { /struct rq \*rq = NULL;/a\
@@ -28,6 +24,18 @@ sed -i '/^static void fbg_update_freq_hook(/,/^}/ { /struct rq \*rq = NULL;/a\
 sed -i '/ret = frame_group_init();/,/ofb_debug("frame_info init succeed/ { /ret = frame_info_init();/,+2d; }
 /fbg_android_rvh_schedule_callback =/d
 /register_kprobe failed/{n;s/goto out;/return 0;/;}' "$out/frame_boost.c"
+if [[ ${1:-} == kernel ]]; then
+    cp dada_healthinfo.c "$src/"
+    cp Kbuild "$src/"
+    grep -qxF 'obj-y += dada/' "$root/ack/drivers/Makefile" || echo 'obj-y += dada/' >> "$root/ack/drivers/Makefile"
+    exit 0
+fi
+release=$(cat "$root/ack/include/config/kernel.release")
+echo "ACK: $release"
+[[ $release == 6.6.118-android15-8-*-4k ]]
+cmp inputs/Module.symvers "$root/ack/Module.symvers"
+make -C "$root/ack" M="$sa" ARCH=arm64 LLVM=-18 -j"$(nproc)" \
+    CONFIG_OPLUS_FEATURE_SCHED_ASSIST=m CONFIG_OPLUS_SCHED_GROUP_OPT=y EXTRA_CFLAGS="$flags" modules
 make -C "$root/ack" M="$out" ARCH=arm64 LLVM=-18 -j"$(nproc)" \
     CONFIG_OPLUS_FEATURE_FRAME_BOOST=m KBUILD_EXTRA_SYMBOLS="$sa/Module.symvers" \
     EXTRA_CFLAGS="-I$out $flags" modules

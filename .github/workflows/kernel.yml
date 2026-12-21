@@ -1,0 +1,78 @@
+name: Dada 6.6 kernel and boot.img
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/kernel.yml', 'build.sh', 'inputs/**', 'Kbuild', 'dada_healthinfo.c', 'pack_boot.py']
+permissions:
+  contents: read
+concurrency:
+  group: kernel66-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      DADA_BUILD: ${{ github.workspace }}/work
+      LOCALVERSION: ''
+      CCACHE_DIR: ${{ github.workspace }}/cache
+      CCACHE_MAXSIZE: 4G
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: port
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: aosp-mirror/kernel_common
+          ref: f9c84f40b6ba6152b6f51daba0193c9564af4172
+          path: work/ack
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750
+          ref: d50b305f7da9e14715a25120a4ac7b1a4b8b97c3
+          sparse-checkout: vendor/oplus/kernel/cpu/sched/frame_boost
+          path: op13-driver66
+          persist-credentials: false
+      - uses: actions/cache@v5
+        with:
+          path: cache
+          key: ack66-clang18-${{ github.run_id }}
+          restore-keys: ack66-clang18-
+      - name: Configure ARM64 and integrate Oplus sources
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y clang-18 llvm-18 lld-18 bc bison flex libelf-dev libssl-dev dwarves ccache zstd
+          bash port/build.sh kernel
+          cp port/inputs/.config work/ack/
+          awk '$3=="vmlinux" {print $2}' port/inputs/Module.symvers | sort -u > work/ack/abi_symbollist.raw
+          cd work/ack
+          make ARCH=arm64 LLVM=-18 olddefconfig
+      - name: Compile built-in scheduler and full kernel Image
+        working-directory: work/ack
+        run: |
+          kbuild() {
+            make ARCH=arm64 LLVM=-18 CC='ccache clang-18' -j"$(nproc)" CONFIG_OPLUS_FEATURE_SCHED_ASSIST=y CONFIG_OPLUS_FEATURE_FRAME_BOOST=y CONFIG_OPLUS_SCHED_GROUP_OPT=y "$@"
+          }
+          kbuild drivers/dada/
+          kbuild Image
+          ccache -s
+          for fn in oplus_sched_assist_init oplus_frame_boost_init loading_show; do
+            grep -E " [tT] $fn(\\.|$)" System.map
+          done
+      - name: Pack and verify unsigned Android boot v4
+        run: |
+          mkdir release
+          cp work/ack/arch/arm64/boot/Image work/ack/{System.map,.config,include/config/kernel.release} release/
+          cd release
+          python3 ../port/pack_boot.py Image boot.img
+          sha256sum boot.img Image System.map .config kernel.release > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v6
+        with:
+          name: dada-6.6-boot-unsigned-${{ github.run_number }}
+          path: release/
+          include-hidden-files: true
+          if-no-files-found: error
