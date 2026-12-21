@@ -20,6 +20,14 @@ flags="-I$sa -DCONFIG_OPLUS_SYSTEM_KERNEL_QCOM=1 -DCONFIG_OPLUS_SCHED_GROUP_OPT=
 make -C "$root/ack" M="$sa" ARCH=arm64 LLVM=-18 -j"$(nproc)" \
     CONFIG_OPLUS_FEATURE_SCHED_ASSIST=m CONFIG_OPLUS_SCHED_GROUP_OPT=y EXTRA_CFLAGS="$flags" modules
 sed -i 's|^#define TRACE_INCLUDE_PATH .*|#define TRACE_INCLUDE_PATH .|' "$out/frame_boost_trace.h"
+# WALT owns the restricted schedule hook. Use Frame Boost's shared switch trace.
+sed -i '/^static void fbg_update_freq_hook(/,/^}/ { /struct rq \*rq = NULL;/a\
+\tfbg_android_rvh_schedule_handler(prev, next, this_rq());
+}' "$out/frame_group.c"
+# Avoid duplicate frame allocation and never unload registered hooks on debug probe failure.
+sed -i '/ret = frame_group_init();/,/ofb_debug("frame_info init succeed/ { /ret = frame_info_init();/,+2d; }
+/fbg_android_rvh_schedule_callback =/d
+/register_kprobe failed/{n;s/goto out;/return 0;/;}' "$out/frame_boost.c"
 make -C "$root/ack" M="$out" ARCH=arm64 LLVM=-18 -j"$(nproc)" \
     CONFIG_OPLUS_FEATURE_FRAME_BOOST=m KBUILD_EXTRA_SYMBOLS="$sa/Module.symvers" \
     EXTRA_CFLAGS="-I$out $flags" modules
