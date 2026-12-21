@@ -8,7 +8,7 @@ permissions:
   contents: read
 concurrency:
   group: kernel66-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   boot:
     runs-on: ubuntu-24.04
@@ -17,7 +17,7 @@ jobs:
       DADA_BUILD: ${{ github.workspace }}/work
       LOCALVERSION: ''
       CCACHE_DIR: ${{ github.workspace }}/cache
-      CCACHE_MAXSIZE: 4G
+      CCACHE_MAXSIZE: 6G
     steps:
       - uses: actions/checkout@v6
         with:
@@ -36,11 +36,6 @@ jobs:
           sparse-checkout: vendor/oplus/kernel/cpu/sched/frame_boost
           path: op13-driver66
           persist-credentials: false
-      - uses: actions/cache@v5
-        with:
-          path: cache
-          key: ack66-clang18-${{ github.run_id }}
-          restore-keys: ack66-clang18-
       - name: Configure ARM64 and integrate Oplus sources
         run: |
           sudo apt-get update -qq
@@ -50,15 +45,41 @@ jobs:
           awk '$3=="vmlinux" {print $2}' port/inputs/Module.symvers | sort -u > work/ack/abi_symbollist.raw
           cd work/ack
           make ARCH=arm64 LLVM=-18 olddefconfig
+          { git rev-parse HEAD; git -C ../../op13-driver66 rev-parse HEAD; clang-18 --version; ld.lld-18 --version; } > ../kernel-inputs
+      - uses: actions/cache@v5
+        id: image
+        with:
+          path: |
+            work/ack/arch/arm64/boot/Image
+            work/ack/System.map
+            work/ack/include/config/kernel.release
+          key: image66-${{ hashFiles('work/kernel-inputs', 'work/ack/.config', 'work/ack/abi_symbollist.raw', 'port/.github/workflows/kernel.yml', 'port/build.sh', 'port/Kbuild', 'port/inputs/sa/**', 'port/dada_healthinfo.c') }}
+      - uses: actions/cache/restore@v5
+        if: steps.image.outputs.cache-hit != 'true'
+        with:
+          path: cache
+          key: ack66-clang18-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ack66-clang18-
       - name: Compile built-in scheduler and full kernel Image
+        id: compile
+        if: steps.image.outputs.cache-hit != 'true'
         working-directory: work/ack
         run: |
           kbuild() {
             make ARCH=arm64 LLVM=-18 CC='ccache clang-18' -j"$(nproc)" CONFIG_OPLUS_FEATURE_SCHED_ASSIST=y CONFIG_OPLUS_FEATURE_FRAME_BOOST=y CONFIG_OPLUS_SCHED_GROUP_OPT=y "$@"
           }
-          kbuild drivers/dada/
+          ccache -z
+          trap 'ccache -s' EXIT
           kbuild Image
-          ccache -s
+      - name: Save compiler cache even on compile failure
+        if: ${{ !cancelled() && (steps.compile.outcome == 'success' || steps.compile.outcome == 'failure') }}
+        uses: actions/cache/save@v5
+        with:
+          path: cache
+          key: ack66-clang18-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Verify built-in drivers
+        working-directory: work/ack
+        run: |
           for fn in oplus_sched_assist_init oplus_frame_boost_init loading_show; do
             grep -E " [tT] $fn(\\.|$)" System.map
           done
